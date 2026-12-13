@@ -6,3 +6,6 @@ __pycache__/
 *.log
 .cache/
 scratch/
+
+# User settings written by the app (language, default model path)
+App/config.json
