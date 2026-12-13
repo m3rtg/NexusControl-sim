@@ -367,10 +367,6 @@ class RobotLoader:
         sanitized_urdf = self.sanitize_and_resolve_urdf(urdf_path, context_dir=context_dir)
 
         with self.sim_engine.bullet_lock:
-            if self.sim_engine.robotId is not None:
-                try: p.removeBody(self.sim_engine.robotId)
-                except Exception: pass
-
             p.setAdditionalSearchPath(urdf_dir)
             if context_dir and os.path.isdir(context_dir): p.setAdditionalSearchPath(context_dir)
             p.setAdditionalSearchPath(os.path.normpath(os.path.join(urdf_dir, "..")))
@@ -380,13 +376,19 @@ class RobotLoader:
             try:
                 # Kaide (ör. robot_stand) robotun bir linki olabilir; self-collision kapalıyken kol
                 # kaidenin içinden geçiyordu. Açık olduğunda temas fizik ve E-stop tarafından görülür.
-                self.sim_engine.robotId = p.loadURDF(
+                new_id = p.loadURDF(
                     sanitized_urdf,
                     [0, 0, 0], p.getQuaternionFromEuler([0, 0, 0]), useFixedBase=True,
                     flags=p.URDF_USE_SELF_COLLISION
                 )
             except Exception as e:
+                # Eski robot yerinde kalır. Eskiden önce siliniyordu: yükleme başarısız olunca robotId silinmiş
+                # gövdeyi gösteriyor, fizik/telemetri çağrıları hata verip arka plan thread'i duruyordu.
                 return False, t("msg.urdf_error", err=e), None
+            if self.sim_engine.robotId is not None:
+                try: p.removeBody(self.sim_engine.robotId)
+                except Exception: pass
+            self.sim_engine.robotId = new_id
 
             num_joints = p.getNumJoints(self.sim_engine.robotId)
             revolute_joints = [

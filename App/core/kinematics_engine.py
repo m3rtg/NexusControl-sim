@@ -11,6 +11,18 @@ MAX_TRAIL_SEGMENTS = 4000
 # Hızlı rotada hızlanma ve yavaşlama, segment süresinin bu oranı kadar sürer (trapez hız profili)
 TRAPEZOID_BLEND = 0.2
 
+# Gövde içi çarpışma sınırı (m). Çalışma anındaki E-stop (detect_collision) her negatif mesafede tetiklenir;
+# planlayıcı da aynı sınırı kullanır. Eskiden -0.012 idi: Fanuc'ta rastgele 6000 duruşta 224 duruş IK'da
+# "güvenli" sayılıp çalışırken E-stop'a düşüyordu.
+SELF_COLLISION_DEPTH = 0.0
+
+def parse_coordinate(value):
+    """'30', '30.5', '30,5' -> float; boş ya da None -> None. Geçersiz metinde ValueError."""
+    if value is None: return None
+    if isinstance(value, (int, float)): return float(value)
+    text = str(value).strip().replace(",", ".")
+    return float(text) if text else None
+
 def motion_profile(strategy, u):
     """Segment içinde normalize zaman u (0..1) -> (s, ds/du, d²s/du²), s = alınan yolun oranı.
     Hızlı: trapez hız profili. Eko: S-eğrisi. Oynatıcı ve enerji tahmini aynı profili kullanır."""
@@ -95,7 +107,7 @@ class KinematicsEngine:
 
             for c in p.getContactPoints(robot, robot):
                 lA, lB = c[3], c[4]
-                if lA == lB or c[8] >= 0.0 or (min(lA, lB), max(lA, lB)) in self.allowed_collision_pairs: continue
+                if lA == lB or c[8] >= SELF_COLLISION_DEPTH or (min(lA, lB), max(lA, lB)) in self.allowed_collision_pairs: continue
                 return t("estop.self", a=self.link_names.get(lA, f'Link {lA}'), b=self.link_names.get(lB, f'Link {lB}'))
 
             if check_floor:
@@ -179,7 +191,7 @@ class KinematicsEngine:
                         lA, lB, dist = c[3], c[4], c[8]
                         if lA == lB: continue
                         pair = (min(lA, lB), max(lA, lB))
-                        if pair not in self.allowed_collision_pairs and dist < -0.012:
+                        if pair not in self.allowed_collision_pairs and dist < SELF_COLLISION_DEPTH:
                             nameA = self.link_names.get(lA, f"Link_{lA}")
                             nameB = self.link_names.get(lB, f"Link_{lB}")
                             return False, t("safety.self", a=nameA, b=nameB)
@@ -270,10 +282,26 @@ class KinematicsEngine:
                 self.last_segment_energy.append(seg_energy)
         return energy, peak
 
+    def payload_duration_factor(self):
+        """Yük arttıkça hareket yavaşlar. -> (nominal kapasite kg, yük oranı, süre çarpanı).
+        Hızlı/Eko oynatma ve rota şeridinden manevraya gitme aynı çarpanı kullanır."""
+        rated_capacity = max(3.0, (self.robot_reach_cm / 70.0) * 5.0)
+        load_ratio = self.telemetry.payload_kg / rated_capacity
+        return rated_capacity, load_ratio, math.sqrt(1.0 + 1.2 * load_ratio + 0.5 * (load_ratio ** 2))
+
+    def home_pose(self):
+        """Eklem başına sıfır; sıfır eklem sınırı dışındaysa aralığın ortası (IK rest pozuyla aynı)."""
+        n = len(self.sim_engine.revolute_joints)
+        if len(self.joint_rest_poses) == n: return list(self.joint_rest_poses)
+        return [0.0] * n
+
     def calculate_ik(self, x_val, y_val, z_val, current_joint_angles):
-        x_cm = float(x_val) if x_val else (self.robot_reach_cm * 0.45)
-        y_cm = float(y_val) if y_val else 0.0
-        z_cm = float(z_val) if z_val else (self.base_z_cm + 15.0)
+        # Boş alanlar varsayılanı alır; virgüllü ondalık (30,5) kabul edilir. Geçersiz metin ValueError verir,
+        # arayüz (TargetPage) bunu hesaplamadan önce yakalar.
+        x_cm, y_cm, z_cm = parse_coordinate(x_val), parse_coordinate(y_val), parse_coordinate(z_val)
+        if x_cm is None: x_cm = self.robot_reach_cm * 0.45
+        if y_cm is None: y_cm = 0.0
+        if z_cm is None: z_cm = self.base_z_cm + 15.0
 
         math_log = "\n\n" + "=" * 52 + "\n"
         math_log += t("ik.title") + "\n"
@@ -437,10 +465,8 @@ class KinematicsEngine:
                      if not (i < len(prismatic) and prismatic[i])]
         max_deg = max(deg_diffs) if deg_diffs else 0
 
-        rated_capacity = max(3.0, (self.robot_reach_cm / 70.0) * 5.0)
+        rated_capacity, load_ratio, duration_factor = self.payload_duration_factor()
         payload = self.telemetry.payload_kg
-        load_ratio = (payload / rated_capacity) if rated_capacity > 0 else 0.0
-        duration_factor = math.sqrt(1.0 + 1.2 * load_ratio + 0.5 * (load_ratio ** 2))
 
         time_base = max(0.5, max_deg / 100.0)
         self.time_fast = time_base * duration_factor
@@ -486,10 +512,13 @@ class KinematicsEngine:
         math_log += t("ik.time", s=f"{self.time_eco:.2f}") + "\n"
         math_log += t("ik.energy", wh=f"{energy_eco_joules / 3600:.3f}", peak=f"{self.peak_power_eco:.0f}") + "\n"
         math_log += t("ik.cost", tl=f"{cost_eco_tl:.5f}") + "\n"
-        if cost_eco_tl < cost_fast_tl:
-            math_log += t("ik.saving_eco", pct=f"{(1 - cost_eco_tl / max(1e-12, cost_fast_tl)) * 100:.1f}") + "\n\n"
+        if not self.telemetry.dynamics_ok or max(cost_fast_tl, cost_eco_tl) <= 0.0:
+            # Enerji tahmini yoksa iki maliyet de 0: eskiden "Hızlı rota %100 daha ucuz" yazıyordu
+            math_log += t("ik.no_comparison") + "\n\n"
+        elif cost_eco_tl < cost_fast_tl:
+            math_log += t("ik.saving_eco", pct=f"{(1 - cost_eco_tl / cost_fast_tl) * 100:.1f}") + "\n\n"
         else:
-            math_log += t("ik.saving_fast", pct=f"{(1 - cost_fast_tl / max(1e-12, cost_eco_tl)) * 100:.1f}") + "\n\n"
+            math_log += t("ik.saving_fast", pct=f"{(1 - cost_fast_tl / cost_eco_tl) * 100:.1f}") + "\n\n"
 
         # Girilen motor verisiyle (toplam güç / eksen etiketi) tork sınırı aşılıyor mu
         torque_warnings = []

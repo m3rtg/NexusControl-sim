@@ -168,15 +168,26 @@ class RobotGPURenderer:
         vbo=ctx.buffer(data.tobytes()); ibo=ctx.buffer(f.tobytes())
         return ctx.vertex_array(prog,[(vbo,'3f 3f','in_position','in_normal')],ibo)
 
+    def _fail(self, reason):
+        # Arayüz sahnede bu mesajı gösterir; eskiden sadece konsola yazılıyor, sahne siyah kalıyordu
+        print(f'[GPURender] {reason}')
+        with self.lock: self.shared['render_error'] = reason
+
     def _run(self):
-        if not glfw.init(): print('[GPURender] glfw.init failed'); return
+        try:
+            self._render_loop()
+        except Exception as e:
+            self._fail(f'{type(e).__name__}: {e}')
+
+    def _render_loop(self):
+        if not glfw.init(): self._fail('glfw.init failed'); return
         glfw.window_hint(glfw.VISIBLE,glfw.FALSE)
         glfw.window_hint(glfw.CONTEXT_VERSION_MAJOR,3)
         glfw.window_hint(glfw.CONTEXT_VERSION_MINOR,3)
         glfw.window_hint(glfw.OPENGL_PROFILE,glfw.OPENGL_CORE_PROFILE)
         glfw.window_hint(glfw.DOUBLEBUFFER,glfw.FALSE)
         win=glfw.create_window(600,800,'offscreen',None,None)
-        if not win: glfw.terminate(); print('[GPURender] window failed'); return
+        if not win: glfw.terminate(); self._fail('OpenGL 3.3 window/context failed'); return
         glfw.make_context_current(win)
         ctx=moderngl.create_context()
         ctx.enable(moderngl.DEPTH_TEST); ctx.enable(moderngl.CULL_FACE)
