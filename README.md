@@ -46,4 +46,6 @@ resources/                   extra models and xacro includes
 
 This is a simulation: energy and torque figures come from a physical model of the URDF and the motor data you enter, not from measurements on a real robot.
 
-Robot models and meshes in `fanuc_lrmate200ic_support/` and `resources/` come from third parties; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## License
+
+The NexusControl Sim code is released under the [MIT License](LICENSE). Robot models and meshes in `fanuc_lrmate200ic_support/` and `resources/` come from third parties and keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
