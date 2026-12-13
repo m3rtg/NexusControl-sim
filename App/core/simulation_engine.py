@@ -94,15 +94,18 @@ class SimulationEngine:
             with self.gpu_state_lock:
                 self.gpu_shared_state['obstacle'] = None
 
-    def reset_estop(self, shared_targets):
-        self.e_stop_active = False
+    def reset_estop(self, shared_targets, home=None):
+        """Robotu ev pozuna (eklem sınırları içinde, verilmezse sıfır) alır, engeli kaldırır, E-stop'u kapatır.
+        Bayrak en son iner: önce inerse fizik thread'i eski hedeflerle bir adım atabiliyordu."""
         with self.bullet_lock:
             self.remove_obstacle()
             if self.robotId is not None:
                 for i, joint_idx in enumerate(self.revolute_joints):
-                    p.resetJointState(self.robotId, joint_idx, 0.0)
+                    q = home[i] if home is not None and i < len(home) else 0.0
+                    p.resetJointState(self.robotId, joint_idx, q)
                     if i < len(shared_targets):
-                        shared_targets[i] = 0.0
+                        shared_targets[i] = q
+            self.e_stop_active = False
                         
         return t("msg.estop_reset")
 

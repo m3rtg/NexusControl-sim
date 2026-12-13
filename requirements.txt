@@ -1,0 +1,10 @@
+pybullet>=3.2.5
+numpy>=1.24
+customtkinter>=5.2
+Pillow>=10.0
+moderngl>=5.8
+glfw>=2.6
+trimesh>=4.0
+scipy>=1.10        # trimesh convex hulls (mass estimation for URDFs without inertials)
+xacro>=2.0         # only needed to load .xacro files
+PyYAML>=6.0        # used by xacro

@@ -248,8 +248,9 @@ class RobotKontrolApp(ctk.CTk):
     def reset_estop(self):
         self.estop_reason = None
         with self.data_lock:
-            self.status_message = self.sim_engine.reset_estop(self.shared_targets)
-            for var in self.page_manual.slider_vars: var.set(0.0)
+            home = self.kinematics_engine.home_pose()
+            self.status_message = self.sim_engine.reset_estop(self.shared_targets, home)
+            for var, h in zip(self.page_manual.slider_vars, home): var.set(h)
         self.side.set_obstacle(False)
 
     def toggle_workspace(self):
@@ -401,6 +402,8 @@ class RobotKontrolApp(ctk.CTk):
 
         # Duruşlar ve aradaki yollar tıklama anında tekrar kontrol edilir (engel IK'dan sonra değişmiş olabilir)
         prismatic = self.kinematics_engine.prismatic_joint_flags()
+        # Hızlı/Eko oynatmayla aynı yük çarpanı (eskiden manevralar yükten bağımsız sürüyordu)
+        load_factor = self.kinematics_engine.payload_duration_factor()[2]
         steps, durations, prev = [], [], current
         for idx in sequence:
             wp = waypoints[idx]
@@ -413,7 +416,7 @@ class RobotKontrolApp(ctk.CTk):
                 return
             # Her segment Eko rotanın S-eğrisi ve süre ölçeğiyle
             max_deg = max([abs(math.degrees(a - c)) for a, c, lin in zip(wp, prev, prismatic) if not lin] or [0.0])
-            steps.append(wp); durations.append(max(0.5, max_deg / 100.0) * 1.8); prev = wp
+            steps.append(wp); durations.append(max(0.5, max_deg / 100.0) * load_factor * 1.8); prev = wp
 
         label = t("msg.waypoint", n=sequence[0] + 1) if len(sequence) == 1 else t("msg.waypoints", a=sequence[0] + 1, b=sequence[-1] + 1)
         self.start_trajectory("eco", steps, durations, t("msg.playing", label=label))
@@ -469,7 +472,20 @@ class RobotKontrolApp(ctk.CTk):
         self.page_target.update_limits()
         self._estop_ui = None  # yeni eksen satırlarına E-stop kilidi bir sonraki UI tick'inde uygulanır
 
-    def save_position(self):
+    def _motion_locked(self):
+        """Oynatma ya da E-stop sürerken kullanıcı hareket/model komutları reddedilir. Oynatıcı thread'i
+        eklemleri ve konum geçmişini kendisi yönetir; o sırada model değişirse eski rota yeni robota uygulanırdı."""
+        if getattr(self, "is_trajectory_playing", False):
+            self.status_message = t("msg.busy")
+            return True
+        if self.sim_engine.e_stop_active:
+            self.status_message = t("msg.estop_active")
+            return True
+        return False
+
+    def save_position(self, force=False):
+        # Oynatma sırasında göstergeden gelen kayıtlar ara konumları geçmişe yazmasın; bitişte force ile kaydedilir
+        if getattr(self, "is_trajectory_playing", False) and not force: return
         current_pos = [var.get() for var in self.page_manual.slider_vars]
         if current_pos != self.position_history[self.history_idx]:
             self.position_history = self.position_history[:self.history_idx + 1]
@@ -477,10 +493,12 @@ class RobotKontrolApp(ctk.CTk):
             self.history_idx += 1
 
     def go_to_base(self):
-        for var in self.page_manual.slider_vars: var.set(0.0)
+        if self._motion_locked(): return
+        for var, home in zip(self.page_manual.slider_vars, self.kinematics_engine.home_pose()): var.set(home)
         self.save_position()
 
     def undo_position(self):
+        if self._motion_locked(): return
         if self.history_idx > 0:
             self.history_idx -= 1
             hist = self.position_history[self.history_idx]
@@ -488,6 +506,7 @@ class RobotKontrolApp(ctk.CTk):
                 if i < len(hist): var.set(hist[i])
 
     def redo_position(self):
+        if self._motion_locked(): return
         if self.history_idx < len(self.position_history) - 1:
             self.history_idx += 1
             hist = self.position_history[self.history_idx]
@@ -549,7 +568,11 @@ class RobotKontrolApp(ctk.CTk):
             self.page_model.set_default_info(t("model.default_builtin"), False)
 
     def open_urdf_file_dialog(self):
-        fp = filedialog.askopenfilename(filetypes=[("Modeller", "*.urdf;*.xacro")])
+        if getattr(self, "is_trajectory_playing", False):
+            self.status_message = t("msg.busy")
+            return
+        # Desenler ayrı ayrı verilir: "*.urdf;*.xacro" Windows'ta çalışır ama Linux Tk'sinde tek desen sayılıp hiçbir dosya göstermez
+        fp = filedialog.askopenfilename(filetypes=[(t("model.filetypes"), ("*.urdf", "*.xacro"))])
         if fp:
             success, msg, data = self.robot_loader.load_source_model(fp)
             self.status_message = msg
@@ -565,6 +588,9 @@ class RobotKontrolApp(ctk.CTk):
         self.update_default_model_label()
 
     def reset_default_robot(self):
+        if getattr(self, "is_trajectory_playing", False):
+            self.status_message = t("msg.busy")
+            return
         cfg = self.load_config()
         cfg["default_model_path"] = None
         self.save_config(cfg)
@@ -677,7 +703,7 @@ class RobotKontrolApp(ctk.CTk):
         # Slider'lar yukarıda son hedeflere eşitlendi; kayıt ondan sonra, oynatma bayrağı en son kapanır
         if getattr(self, "trajectory_finished", False):
             self.trajectory_finished = False
-            self.save_position()
+            self.save_position(force=True)
             self.is_trajectory_playing = False
             self.timeline.restore_play_states(getattr(self, "traj_btn_states", ("normal", "normal")))
 
@@ -688,6 +714,12 @@ class RobotKontrolApp(ctk.CTk):
         if img is not None:
             self.tk_img = ctk.CTkImage(light_image=img, dark_image=img, size=(600, 800))
             self.camera_label.configure(image=self.tk_img, text="")
+        elif not getattr(self, "_render_error_shown", False):
+            with self.gpu_state_lock: render_error = self.gpu_shared_state.get('render_error')
+            if render_error:
+                self._render_error_shown = True
+                self.camera_label.configure(text=t("stage.render_error", err=render_error), text_color=theme.ERR,
+                                            font=theme.font(12), wraplength=520)
 
         estop = self.sim_engine.e_stop_active
         if estop:

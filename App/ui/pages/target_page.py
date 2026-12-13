@@ -6,9 +6,11 @@ from ui.widgets.reach_map import ReachMap
 
 def _num(text):
     try:
-        return float(text.strip().replace(",", ".")) if text.strip() else None
+        v = float(text.strip().replace(",", ".")) if text.strip() else None
     except ValueError:
         return None
+    # nan/inf float() ile geçer ama koordinat değildir
+    return v if v is None or math.isfinite(v) else None
 
 class TargetPage(ctk.CTkFrame):
     """Hedef (ters kinematik): haritaya tıkla ya da X/Y/Z yaz, rotayı hesapla. Rota alttaki şeritte çıkar."""
@@ -48,8 +50,20 @@ class TargetPage(ctk.CTkFrame):
             self.var_z.set(f"{self.kinematics.shoulder_z_cm:.0f}")
 
     def on_calculate_ik(self):
+        # Geçersiz metin (ör. "12a") hesaplamaya gitmez; eskiden Tk callback'inde ValueError ile sessizce kalıyordu.
+        # Virgüllü ondalık geçerlidir ve hesaplamaya noktalı gider.
+        values = {}
+        for axis, var in (("X", self.var_x), ("Y", self.var_y), ("Z", self.var_z)):
+            raw = var.get().strip()
+            num = _num(raw)
+            if raw and num is None:
+                msg = t("target.invalid", field=axis)
+                self.lbl_reach.configure(text=msg, text_color=theme.ERR)
+                self.app.status_message = f"{t('msg.warn_prefix')}: {msg}"
+                return
+            values[axis] = "" if num is None else f"{num:g}"
         self.app.apply_energy_settings()
-        self.app.trigger_ik_calculation(self.entry_x.get(), self.entry_y.get(), self.entry_z.get())
+        self.app.trigger_ik_calculation(values["X"], values["Y"], values["Z"])
 
     def target(self):
         x, y = _num(self.var_x.get()), _num(self.var_y.get())
