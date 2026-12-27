@@ -137,18 +137,36 @@ def _box_verts(hx,hy,hz):
     nrm=np.repeat(box.face_normals,3,axis=0)
     return np.hstack([tri,nrm]).astype(np.float32)
 
-LINK_NAMES=['base_link','link_1','link_2','link_3','link_4','link_5','link_6']
-LINK_COLORS={'base_link':(0.22,0.22,0.22),'link_1':(0.96,0.76,0.13),'link_2':(0.96,0.76,0.13),
-             'link_3':(0.96,0.76,0.13),'link_4':(0.96,0.76,0.13),'link_5':(0.15,0.15,0.15),
-             'link_6':(0.22,0.22,0.22)}
+CREASE_DEG=30.0
+
+def _shaded_verts(mesh,crease_deg=CREASE_DEG):
+    """Üçgen köşesi başına [konum, normal]. Bir köşede yalnızca bu yüzle açısı crease_deg'den küçük komşu
+    yüzlerin normalleri ortalanır: silindirler yuvarlak, düz plakalar düz görünür. trimesh'in vertex_normals'ı
+    90 derecelik kenarlarda da ortaladığı için düz yüzeyler şişkin/çıkıntılı gölgeleniyordu."""
+    faces=np.asarray(mesh.faces); fn=np.asarray(mesh.face_normals)
+    vert=faces.reshape(-1); face=np.repeat(np.arange(len(faces)),3)
+    w=fn[face]*np.asarray(mesh.face_angles).reshape(-1,1)   # köşe açısı ağırlığı: üçgen bölünmesinden bağımsız
+    # Aynı vertex'i paylaşan köşeler sıralamada yan yana: her köşe, grubunun bütün köşeleriyle eşlenir
+    order=np.argsort(vert,kind='stable')
+    count=np.bincount(vert,minlength=len(mesh.vertices)); start=np.cumsum(count)-count
+    reps=count[vert]
+    a=np.repeat(np.arange(len(vert)),reps)
+    b=order[np.repeat(start[vert],reps)+np.arange(reps.sum())-np.repeat(np.cumsum(reps)-reps,reps)]
+    near=np.einsum('ij,ij->i',fn[face[a]],fn[face[b]])>math.cos(math.radians(crease_deg))
+    a,b=a[near],b[near]
+    n=np.stack([np.bincount(a,weights=w[b,k],minlength=len(vert)) for k in range(3)],axis=1)
+    length=np.linalg.norm(n,axis=1,keepdims=True)
+    n=np.where(length>1e-9,n/np.maximum(length,1e-9),fn[face])
+    return np.hstack([np.asarray(mesh.vertices)[vert],n]).astype(np.float32)
+
 PRESETS={'standard':{'render':(600,800),'display':(600,800)},
          'hd':{'render':(900,1200),'display':(600,800)},
          'fhd':{'render':(1200,1600),'display':(600,800)}}
 TRAIL_COLOR=(0.0,0.7,1.0); TRAIL_ALPHA=0.25
 
 class RobotGPURenderer:
-    def __init__(self,mesh_dir,q_img,shared_state,state_lock):
-        self.mesh_dir=mesh_dir; self.q_img=q_img
+    def __init__(self,q_img,shared_state,state_lock):
+        self.q_img=q_img
         self.shared=shared_state; self.lock=state_lock
         self._thread=threading.Thread(target=self._run,daemon=True,name='GPURender')
     def start(self): self._thread.start()
@@ -160,13 +178,12 @@ class RobotGPURenderer:
 
     @staticmethod
     def _load_vao(ctx,prog,path):
-        mesh=trimesh.load(path,process=True)
-        v=np.asarray(mesh.vertices,dtype=np.float32)
-        n=np.asarray(mesh.vertex_normals,dtype=np.float32)
-        f=np.asarray(mesh.faces,dtype=np.uint32)
-        data=np.hstack([v,n]).astype(np.float32)
-        vbo=ctx.buffer(data.tobytes()); ibo=ctx.buffer(f.tobytes())
-        return ctx.vertex_array(prog,[(vbo,'3f 3f','in_position','in_normal')],ibo)
+        return RobotGPURenderer._mesh_vao(ctx,prog,trimesh.load(path,process=True,force='mesh'))
+
+    @staticmethod
+    def _mesh_vao(ctx,prog,mesh):
+        vbo=ctx.buffer(_shaded_verts(mesh).tobytes())
+        return ctx.vertex_array(prog,[(vbo,'3f 3f','in_position','in_normal')])
 
     def _fail(self, reason):
         # Arayüz sahnede bu mesajı gösterir; eskiden sadece konsola yazılıyor, sahne siyah kalıyordu
@@ -197,13 +214,7 @@ class RobotGPURenderer:
         axis_prog=ctx.program(vertex_shader=_AXIS_VERT,fragment_shader=_AXIS_FRAG)
 
         robot_vaos = {}
-        current_link_names = list(LINK_NAMES)
-        for name in LINK_NAMES:
-            p = os.path.join(self.mesh_dir, f'{name}.stl')
-            try:
-                robot_vaos[name] = (self._load_vao(ctx, prog, p), LINK_COLORS.get(name, (0.8, 0.8, 0.8)))
-            except Exception as e:
-                print(f'[GPURender] {name}: {e}')
+        current_link_names = []   # model 'reload_meshes' ile gelir (RobotLoader renderer'dan önce yükler)
 
         cur_grid_size = 1.5
         grid_vao = ctx.vertex_array(grid_prog, [(ctx.buffer(_grid_verts(size=cur_grid_size, step=0.2).tobytes()), '3f', 'in_pos')])
@@ -297,13 +308,7 @@ class RobotGPURenderer:
                             else:
                                 mesh_obj = trimesh.creation.cylinder(radius=0.035, height=0.09)
 
-                            v = np.asarray(mesh_obj.vertices, dtype=np.float32)
-                            n = np.asarray(mesh_obj.vertex_normals, dtype=np.float32)
-                            f = np.asarray(mesh_obj.faces, dtype=np.uint32)
-                            data = np.hstack([v, n]).astype(np.float32)
-                            vbo = ctx.buffer(data.tobytes())
-                            ibo = ctx.buffer(f.tobytes())
-                            vao = ctx.vertex_array(prog, [(vbo, '3f 3f', 'in_position', 'in_normal')], ibo)
+                            vao = self._mesh_vao(ctx, prog, mesh_obj)
                         except Exception as e:
                             print(f'[GPURender] Prosedürel VAO hatası ({name}): {e}')
 
@@ -333,7 +338,10 @@ class RobotGPURenderer:
                 proj_b = proj.T.astype(np.float32).tobytes()
                 fbo.use(); ctx.viewport = (0, 0, cur_rw, cur_rh); ctx.clear(0.098, 0.098, 0.098, 1.0)
                 prog['u_view'].write(view_b); prog['u_proj'].write(proj_b)
-                prog['u_light_pos'].value = (cam_dist * 0.8, cam_dist * 0.6, cam_dist * 1.5)
+                # Işık kamerayla döner (sol üstten): sabit ışıkta kameraya bakan düz yüzler gölgede kalıyordu
+                yaw = math.radians(cam_yaw)
+                light = eye + cam_dist * np.array([-0.6 * math.cos(yaw), -0.6 * math.sin(yaw), 0.9])
+                prog['u_light_pos'].value = tuple(float(e) for e in light)
                 prog['u_view_pos'].value = tuple(float(e) for e in eye)
                 prog['u_ambient'].value = 0.35
                 prog['u_alpha'].value = 1.0
@@ -347,7 +355,7 @@ class RobotGPURenderer:
                             prog['u_color'].value = col
                             vao.render()
                         else:
-                            prog['u_color'].value = LINK_COLORS.get(name, (0.8, 0.8, 0.8))
+                            prog['u_color'].value = (0.8, 0.8, 0.8)
                             vao_entry.render()
                 if obstacle is not None:
                     obs_pos,half=obstacle

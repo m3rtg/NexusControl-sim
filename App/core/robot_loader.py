@@ -59,7 +59,7 @@ class RobotLoader:
                     break
                 curr = parent
 
-        for root_dir in [downloads_dir, os.path.join(sim_root, "resources"), sim_root]:
+        for root_dir in [downloads_dir, sim_root]:
             if not os.path.isdir(root_dir):
                 continue
             cand = os.path.join(root_dir, pkg_name)
@@ -256,6 +256,28 @@ class RobotLoader:
             print(f"[URDF Sanitize] Hata: {e}")
             return urdf_path
 
+    def _write_material_stub(self, file_name, package_dir):
+        """ROS-Industrial modelleri renk makrolarını ayrı bir pakette (<marka>_resources) tutar. O paket yoksa
+        modelin kullandığı material_* makroları burada üretilir; renk, makro adındaki renk kelimesinden seçilir."""
+        rgb = {"black": "0.15 0.15 0.15", "white": "0.90 0.90 0.90", "yellow": "0.96 0.76 0.13", "green": "0.28 0.61 0.43",
+               "orange": "0.95 0.45 0.10", "red": "0.80 0.15 0.10", "blue": "0.15 0.35 0.75"}
+        names = set()
+        for root, _, files in os.walk(package_dir):
+            for fn in files:
+                if not fn.endswith(".xacro"): continue
+                with open(os.path.join(root, fn), "r", encoding="utf-8", errors="ignore") as f:
+                    names.update(re.findall(r"<xacro:(material_\w+)", f.read()))
+        macros = "".join(
+            f'  <xacro:macro name="{n}"><material name="{n}"><color rgba="'
+            f'{next((v for k, v in rgb.items() if k in n), "0.60 0.60 0.60")} 1"/></material></xacro:macro>\n'
+            for n in sorted(names))
+        cache_dir = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".cache"))
+        os.makedirs(cache_dir, exist_ok=True)
+        path = os.path.join(cache_dir, file_name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f'<?xml version="1.0"?>\n<robot xmlns:xacro="http://ros.org/wiki/xacro">\n{macros}</robot>\n')
+        return path
+
     def convert_xacro_to_urdf(self, xacro_path):
         try:
             import xacro
@@ -301,17 +323,6 @@ class RobotLoader:
                     if not os.path.exists(resolved):
                         target_name = os.path.basename(filename_spec)
                         base_dir = os.path.dirname(os.path.abspath(xacro_path))
-                        app_dir = os.path.dirname(os.path.abspath(__file__))
-                        sim_root = os.path.normpath(os.path.join(app_dir, "..", ".."))
-
-                        if target_name in ["common_materials.xacro", "common_colours.xacro"]:
-                            for r_dir in [
-                                os.path.join(sim_root, "resources", "fanuc_resources", "urdf"),
-                                os.path.join(sim_root, "resources", "abb_resources", "urdf")
-                            ]:
-                                cand = os.path.join(r_dir, target_name)
-                                if os.path.isfile(cand): return cand
-
                         for search_root in [base_dir, os.path.dirname(base_dir), os.path.dirname(os.path.dirname(base_dir))]:
                             if not os.path.isdir(search_root): continue
                             for root, dirs, files in os.walk(search_root):
@@ -319,6 +330,8 @@ class RobotLoader:
                                     return os.path.join(root, target_name)
                                 if root[len(search_root):].count(os.sep) >= 3:
                                     dirs.clear()
+                        if target_name in ("common_materials.xacro", "common_colours.xacro"):
+                            return self._write_material_stub(target_name, os.path.dirname(base_dir))
                     return resolved
                 xacro.abs_filename_spec = smart_abs_filename_spec
             except Exception:
@@ -340,6 +353,21 @@ class RobotLoader:
             return out_path, None
         except Exception as e:
             return None, str(e)
+
+    def _read_mimic_joints(self, urdf_path, revolute_joints):
+        """URDF'teki <mimic> eklemleri (ör. tutucunun ikinci çenesi) -> SimulationEngine.mimic_joints"""
+        import xml.etree.ElementTree as ET
+        order = {p.getJointInfo(self.sim_engine.robotId, j)[1].decode("utf-8"): k for k, j in enumerate(revolute_joints)}
+        mimic = {}
+        try:
+            for joint in ET.parse(urdf_path).getroot().findall("joint"):
+                m = joint.find("mimic")
+                follower, master = joint.attrib.get("name"), m.attrib.get("joint") if m is not None else None
+                if follower in order and master in order and follower != master:
+                    mimic[order[follower]] = (order[master], float(m.attrib.get("multiplier", 1)), float(m.attrib.get("offset", 0)))
+        except (ET.ParseError, OSError, ValueError) as e:
+            print(f"[Mimic] {e}")
+        return mimic
 
     def load_source_model(self, file_path):
         if not file_path or not os.path.isfile(file_path):
@@ -370,7 +398,6 @@ class RobotLoader:
             p.setAdditionalSearchPath(urdf_dir)
             if context_dir and os.path.isdir(context_dir): p.setAdditionalSearchPath(context_dir)
             p.setAdditionalSearchPath(os.path.normpath(os.path.join(urdf_dir, "..")))
-            p.setAdditionalSearchPath(os.path.join(sim_root, "resources"))
             p.setAdditionalSearchPath(sim_root)
 
             try:
@@ -400,6 +427,7 @@ class RobotLoader:
             if not revolute_joints:
                 revolute_joints = list(range(min(6, num_joints)))
             self.sim_engine.revolute_joints = revolute_joints
+            self.sim_engine.mimic_joints = self._read_mimic_joints(sanitized_urdf, revolute_joints)
 
             link_names = {-1: "base_link"}
             for ji in range(num_joints):

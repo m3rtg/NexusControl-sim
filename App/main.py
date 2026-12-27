@@ -85,7 +85,7 @@ class RobotKontrolApp(ctk.CTk):
         self.sim_engine.init_pybullet()
         
         self.builtin_urdf_path = os.path.normpath(os.path.join(
-            os.path.dirname(__file__), "..", "fanuc_lrmate200ic_support", "urdf", "fanuc_lrmate200ic.urdf"
+            os.path.dirname(__file__), "..", "robot_kol_description", "urdf", "robot_kol.urdf"
         ))
         cfg = self.load_config()
         saved_default = cfg.get("default_model_path")
@@ -101,8 +101,7 @@ class RobotKontrolApp(ctk.CTk):
         self.on_model_loaded()
         self.show_page("jog")
 
-        mesh_dir = os.path.join(os.path.dirname(__file__), "..", "fanuc_lrmate200ic_support", "meshes", "lrmate200ic", "visual")
-        self.gpu_renderer = RobotGPURenderer(os.path.normpath(mesh_dir), self.q_img, self.gpu_shared_state, self.gpu_state_lock)
+        self.gpu_renderer = RobotGPURenderer(self.q_img, self.gpu_shared_state, self.gpu_state_lock)
         self.gpu_renderer.start()
 
         self.worker_thread = threading.Thread(target=self.background_engine, daemon=True)
@@ -286,6 +285,9 @@ class RobotKontrolApp(ctk.CTk):
         if err > 0.03:
             safety = [(False, f"{err * 100:.1f} cm")] * len(safety)
         playable = not has_risk and err <= 0.03
+        # Rota yalnızca bu hedef, başlangıç duruşu ve engel için denetlendi (bkz. execute_trajectory)
+        self.planned_route = {"target": (x_val, y_val, z_val), "start": current_angles,
+                              "obstacle": self._obstacle_state(), "playable": playable}
         coords = dict(x=x_val or "?", y=y_val or "?", z=z_val or "?")
         if not playable: summary = t("route.summary_blocked", **coords)
         elif len(k.pending_waypoints) > 1: summary = t("route.summary_detour", n=len(k.pending_waypoints), **coords)
@@ -299,7 +301,30 @@ class RobotKontrolApp(ctk.CTk):
         else:
             self.status_message = t("msg.ik_ok")
 
+    def _obstacle_state(self):
+        e = self.sim_engine
+        return None if e.obstacle_id is None else (tuple(e.obstacle_pos), tuple(e.obstacle_half))
+
+    def _refresh_route(self):
+        """Hızlı/Eko'dan önce: hedef, robotun duruşu ya da engel rota hesaplandıktan sonra değiştiyse rotayı
+        bulunulan yerden yeniden hesaplar. Eskiden eski rota denetlenmemiş bir yoldan oynatılıyor, ikinci
+        harekette kol engele çarpıyordu. -> rota oynatılabilir mi"""
+        plan = getattr(self, "planned_route", None)
+        values = self.page_target.read_target()
+        if plan is None or values is None: return False
+        same_target = plan["target"] == (values["X"], values["Y"], values["Z"])
+        with self.data_lock: current = list(self.shared_targets)
+        waypoints = self.kinematics_engine.pending_waypoints
+        if same_target and waypoints and self.route_position(current, waypoints[-1:]) == 0:
+            self.status_message = t("msg.already_target")
+            return False
+        at_start = len(current) == len(plan["start"]) and all(abs(a - b) < 1e-3 for a, b in zip(current, plan["start"]))
+        if not (same_target and at_start and plan["obstacle"] == self._obstacle_state()):
+            self.page_target.on_calculate_ik()
+        return self.planned_route["playable"]
+
     def execute_trajectory(self, strategy):
+        if self._motion_locked() or not self._refresh_route(): return
         duration = self.kinematics_engine.time_fast if strategy == "fast" else self.kinematics_engine.time_eco
         self.start_trajectory(strategy, self.kinematics_engine.pending_waypoints, duration,
                               t("msg.route_started", name=t("msg.fast" if strategy == "fast" else "msg.eco")))
@@ -451,15 +476,20 @@ class RobotKontrolApp(ctk.CTk):
         is_builtin = os.path.normpath(path) == os.path.normpath(self.builtin_urdf_path)
         name = t("model.builtin_name") if is_builtin else os.path.splitext(os.path.basename(path))[0].replace(".urdf", "")
         tel, kin = self.telemetry_engine, self.kinematics_engine
-        n_axes = len(self.sim_engine.revolute_joints)
-        self.lbl_model_line.configure(text=f"— {name} · {t('topbar.axes', n=n_axes)} · {tel.robot_mass_kg:.1f} kg")
-        self.page_model.update_info(name, os.path.basename(path), n_axes, tel.robot_mass_kg, t(tel.mass_source), kin.robot_reach_cm)
+        # Tutucu çeneleri kolun ekseni sayılmaz: TCP'yi oynatmayan eklem varsa "4 eksen + tutucu" yazılır
+        chain = kin.ee_chain_joints()
+        n_arm = sum(j in chain for j in self.sim_engine.revolute_joints)
+        axes = t("topbar.axes" if n_arm in (0, len(self.sim_engine.revolute_joints)) else "topbar.axes_gripper",
+                 n=n_arm or len(self.sim_engine.revolute_joints))
+        self.lbl_model_line.configure(text=f"— {name} · {axes} · {tel.robot_mass_kg:.1f} kg")
+        self.page_model.update_info(name, os.path.basename(path), axes, tel.robot_mass_kg, t(tel.mass_source), kin.robot_reach_cm)
         with self.gpu_state_lock:
             self.camera_home = {k: self.gpu_shared_state.get(k) for k in ("cam_dist", "cam_target", "cam_yaw", "cam_pitch")}
         kin.pending_waypoints, kin.pending_waypoint_labels, kin.pending_waypoint_safety = [], [], []
         self.timeline.clear()
+        self.planned_route = None
         self.side.set_obstacle(self.sim_engine.obstacle_id is not None)
-        self.status_message = t("status.model_loaded", name=name, n=n_axes)
+        self.status_message = t("status.model_loaded", name=name, axes=axes)
 
         # Hedef listesi ve konum geçmişi modelin eksen sayısına göre yeniden boyutlanır;
         # sabit 6 elemanlı liste 7. ve sonraki eksenlere (ör. gripper) komut gitmesini engelliyordu.

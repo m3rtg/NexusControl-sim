@@ -52,12 +52,20 @@ class JogPage(ctk.CTkFrame):
                     low, high = -math.pi, math.pi
                 linear = info[2] == p.JOINT_PRISMATIC
                 var = ctk.DoubleVar(value=0.0)
+                self.slider_vars.append(var)
+                self.limits.append((low, high, linear))
+                if i in self.sim_engine.mimic_joints: continue
                 row = JointRow(self.rows_frame, i, info[1].decode("utf-8"), var, low, high, linear,
                                self._jog_event, self.app.save_position, lambda idx=i: self._exact_value(idx))
                 row.pack(fill="x", pady=3)
-                self.slider_vars.append(var)
                 self.rows.append(row)
-                self.limits.append((low, high, linear))
+        # Mimic eklem (tutucunun ikinci çenesi) ana eklemi izler; ayrı satırı yoktur
+        for k, (master, mult, offset) in self.sim_engine.mimic_joints.items():
+            low, high, _ = self.limits[k]
+            def follow(*_args, src=self.slider_vars[master], dst=self.slider_vars[k], m=mult, o=offset, lo=low, hi=high):
+                dst.set(min(hi, max(lo, src.get() * m + o)))
+            self.slider_vars[master].trace_add("write", follow)
+            follow()
         # Satırlar kadar yükseklik; çok eksenli modellerde kaydırma
         self.rows_frame.configure(height=min(len(self.rows) * 34 + 4, 420))
         make_scroll_smooth(self.rows_frame, step_px=40)

@@ -14,11 +14,14 @@ class SimulationEngine:
         # State variables
         self.robotId = None
         self.revolute_joints = []
+        # URDF <mimic>: {takipçinin revolute_joints sırası: (ana eklemin sırası, çarpan, ofset)}.
+        # PyBullet mimic'i uygulamaz; Manuel sayfası takipçiyi ana eklemle birlikte sürer.
+        self.mimic_joints = {}
         self.obstacle_id = None
         self.obstacle_pos = [0.0, 0.0, 0.0]
         self.obstacle_half = [0.0, 0.0, 0.0]
         # Engel boyutu ve mesafesi yüklenen modele göre ölçeklenir (RobotLoader ayarlar).
-        # 1.0 = Fanuc LR Mate (80 cm erişim); keep_out = kaidenin yarı genişliği (m)
+        # 1.0 = 80 cm erişim; keep_out = kaidenin yarı genişliği (m)
         self.obstacle_scale = 1.0
         self.obstacle_keep_out = 0.0
         self.e_stop_active = False
@@ -47,7 +50,13 @@ class SimulationEngine:
                 hx, hy, hz = 0.08 * s, 0.08 * s, 0.2 * s
                 # Kaidenin (varsa) dışında kalsın
                 x = max(0.4 * s, self.obstacle_keep_out + hx + 0.05 * s)
-                self._place_obstacle([x, 0.0, hz], [hx, hy, hz])
+                # Kol o anda oradaysa (ör. ana konumda +X'e uzanan robot kol) kaide etrafında 30'ar derece
+                # kaydırılır; yoksa engel kolun içinde belirip anında E-stop tetikliyordu
+                for deg in (0, 30, -30, 60, -60, 90, -90, 120, -120):
+                    a = math.radians(deg)
+                    self._place_obstacle([x * math.cos(a), x * math.sin(a), hz], [hx, hy, hz])
+                    if self.robotId is None or not p.getClosestPoints(self.robotId, self.obstacle_id, 0.02 * s):
+                        break
                 return True, t("msg.obstacle_on")
             else:
                 self.remove_obstacle()

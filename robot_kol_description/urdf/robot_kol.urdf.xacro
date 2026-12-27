@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4 eksenli robot kol + kremayerli tutucu. Hesaplar/urdf_uret.py ile uretildi; olcu ve kutle degisirse yeniden uretin.
+     Birim: m, kg, rad. Tum eklemler 0 iken kol yatay ve +x yonunde acik, z=0 masa.
+     tutucu:=hareketli (varsayilan) ceneler prizmatik eklem; tutucu:=sabit ceneler 'acik' mesafesinde sabit, 4 eksen kalir. -->
+<robot name="robot_kol" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="tutucu" default="hareketli"/>
+  <xacro:arg name="acik" default="0.014"/>
+  <xacro:arg name="mesh_yolu" default="package://robot_kol_description/meshes"/>
+  <xacro:property name="mesh" value="$(arg mesh_yolu)"/>
+
+  <material name="gumus"><color rgba="0.75 0.76 0.78 1"/></material>
+  <material name="celik"><color rgba="0.45 0.47 0.5 1"/></material>
+  <material name="motor"><color rgba="0.12 0.12 0.14 1"/></material>
+  <material name="aluminyum"><color rgba="0.6 0.63 0.67 1"/></material>
+  <material name="kayis"><color rgba="0.1 0.1 0.1 1"/></material>
+  <material name="rulman"><color rgba="0.8 0.66 0.25 1"/></material>
+
+  <xacro:macro name="gorsel" params="dosya renk">
+    <visual><geometry><mesh filename="${mesh}/visual/${dosya}.stl"/></geometry><material name="${renk}"/></visual>
+  </xacro:macro>
+  <xacro:macro name="carpisma" params="dosya">
+    <collision><geometry><mesh filename="${mesh}/collision/${dosya}.obj"/></geometry></collision>
+  </xacro:macro>
+  <xacro:macro name="atalet" params="kutle km ixx ixy ixz iyy iyz izz">
+    <inertial><origin xyz="${km}" rpy="0 0 0"/><mass value="${kutle}"/>
+      <inertia ixx="${ixx}" ixy="${ixy}" ixz="${ixz}" iyy="${iyy}" iyz="${iyz}" izz="${izz}"/></inertial>
+  </xacro:macro>
+  <xacro:macro name="doner" params="ad ust alt xyz eksen alt_sinir ust_sinir tork hiz">
+    <joint name="${ad}" type="revolute"><parent link="${ust}"/><child link="${alt}"/><origin xyz="${xyz}" rpy="0 0 0"/><axis xyz="${eksen}"/>
+      <limit lower="${alt_sinir*pi/180}" upper="${ust_sinir*pi/180}" effort="${tork}" velocity="${hiz*pi/180}"/><dynamics damping="0.5" friction="0.1"/></joint>
+  </xacro:macro>
+
+  <link name="base_link">
+    <xacro:atalet kutle="1.95703125" km="-0.0126953125 0.0087890625 0.0439453125" ixx="0.0232093" ixy="-0.000802495" ixz="0.000649956" iyy="0.0249424" iyz="0.000460129" izz="0.0458022"/>
+    <xacro:gorsel dosya="base_link_gumus" renk="gumus"/>
+    <xacro:gorsel dosya="base_link_celik" renk="celik"/>
+    <xacro:gorsel dosya="base_link_motor" renk="motor"/>
+    <xacro:gorsel dosya="base_link_aluminyum" renk="aluminyum"/>
+    <xacro:gorsel dosya="base_link_kayis" renk="kayis"/>
+    <xacro:gorsel dosya="base_link_rulman" renk="rulman"/>
+    <xacro:carpisma dosya="base_link"/>
+  </link>
+  <link name="link_1">
+    <xacro:atalet kutle="2.50390625" km="0.0009765625 -0.095703125 0.046875" ixx="0.016179" ixy="-0.000349006" ixz="9.93123e-05" iyy="0.00924037" iyz="-7.33127e-05" izz="0.00903484"/>
+    <xacro:gorsel dosya="link_1_gumus" renk="gumus"/>
+    <xacro:gorsel dosya="link_1_celik" renk="celik"/>
+    <xacro:gorsel dosya="link_1_motor" renk="motor"/>
+    <xacro:gorsel dosya="link_1_kayis" renk="kayis"/>
+    <xacro:gorsel dosya="link_1_rulman" renk="rulman"/>
+    <xacro:carpisma dosya="link_1"/>
+  </link>
+  <link name="link_2">
+    <xacro:atalet kutle="2.1328125" km="0.087890625 0.044921875 0.0400390625" ixx="0.00495215" ixy="0.00236318" ixz="0.00259177" iyy="0.0218316" iyz="-0.00146697" izz="0.0223052"/>
+    <xacro:gorsel dosya="link_2_gumus" renk="gumus"/>
+    <xacro:gorsel dosya="link_2_celik" renk="celik"/>
+    <xacro:gorsel dosya="link_2_motor" renk="motor"/>
+    <xacro:gorsel dosya="link_2_aluminyum" renk="aluminyum"/>
+    <xacro:gorsel dosya="link_2_kayis" renk="kayis"/>
+    <xacro:gorsel dosya="link_2_rulman" renk="rulman"/>
+    <xacro:carpisma dosya="link_2"/>
+  </link>
+  <link name="link_3">
+    <xacro:atalet kutle="0.61328125" km="0.16015625 0.0712890625 -0.0" ixx="0.000239146" ixy="-0.0003266" ixz="1.0871e-06" iyy="0.0130095" iyz="-3.62251e-08" izz="0.0130476"/>
+    <xacro:gorsel dosya="link_3_gumus" renk="gumus"/>
+    <xacro:gorsel dosya="link_3_celik" renk="celik"/>
+    <xacro:gorsel dosya="link_3_motor" renk="motor"/>
+    <xacro:gorsel dosya="link_3_aluminyum" renk="aluminyum"/>
+    <xacro:carpisma dosya="link_3"/>
+  </link>
+  <link name="link_4">
+    <xacro:atalet kutle="0.328125" km="0.0556640625 -0.0029296875 0.0" ixx="0.000593684" ixy="-2.36472e-05" ixz="-1.3207e-13" iyy="0.000394353" iyz="-7.06823e-14" izz="0.000524333"/>
+    <xacro:gorsel dosya="link_4_gumus" renk="gumus"/>
+    <xacro:gorsel dosya="link_4_celik" renk="celik"/>
+    <xacro:gorsel dosya="link_4_motor" renk="motor"/>
+    <xacro:gorsel dosya="link_4_rulman" renk="rulman"/>
+    <xacro:carpisma dosya="link_4"/>
+  </link>
+  <link name="cene_1">
+    <xacro:atalet kutle="0.0703125" km="0.0380859375 0.005859375 -0.001953125" ixx="5.61217e-05" ixy="-5.83756e-07" ixz="-4.52387e-06" iyy="8.69834e-05" iyz="-2.21661e-06" izz="4.02478e-05"/>
+    <xacro:gorsel dosya="cene_1_gumus" renk="gumus"/>
+    <xacro:carpisma dosya="cene_1"/>
+  </link>
+  <link name="cene_2">
+    <xacro:atalet kutle="0.0703125" km="0.0380859375 -0.005859375 0.001953125" ixx="5.61217e-05" ixy="5.83756e-07" ixz="4.52387e-06" iyy="8.69834e-05" iyz="-2.21661e-06" izz="4.02478e-05"/>
+    <xacro:gorsel dosya="cene_2_gumus" renk="gumus"/>
+    <xacro:carpisma dosya="cene_2"/>
+  </link>
+  <link name="tcp"><xacro:atalet kutle="0.001" km="0 0 0" ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/></link>
+
+  <!-- tork: motor tutma torku x redüksiyon (kayip yok); hiz: robot_kol_test.ino %100. J3 alt siniri J2'ye baglidir: Baski/Asama4_Gripper/Baski_Ayarlari.md -->
+  <xacro:doner ad="joint_1" ust="base_link" alt="link_1" xyz="0 0 0.128" eksen="0 0 1" alt_sinir="-170" ust_sinir="170" tork="11.3" hiz="30"/>
+  <xacro:doner ad="joint_2" ust="link_1" alt="link_2" xyz="0 0 0.036" eksen="0 -1 0" alt_sinir="0" ust_sinir="110" tork="48" hiz="20"/>
+  <xacro:doner ad="joint_3" ust="link_2" alt="link_3" xyz="0.318 0 0" eksen="0 -1 0" alt_sinir="-120" ust_sinir="145" tork="35.2" hiz="30"/>
+  <xacro:doner ad="joint_4" ust="link_3" alt="link_4" xyz="0.379 0.0795 0" eksen="0 -1 0" alt_sinir="-90" ust_sinir="90" tork="3.1" hiz="60"/>
+  <joint name="tcp_sabit" type="fixed"><parent link="link_4"/><child link="tcp"/><origin xyz="0.14 0 0" rpy="0 0 0"/></joint>
+
+  <xacro:if value="${'$(arg tutucu)' == 'hareketli'}">
+    <joint name="cene_1_eklem" type="prismatic"><parent link="link_4"/><child link="cene_1"/><origin xyz="0.065 0 0" rpy="0 0 0"/><axis xyz="0 1 0"/>
+      <limit lower="0" upper="0.028" effort="25" velocity="0.05"/><dynamics damping="1" friction="0.5"/></joint>
+  </xacro:if>
+  <xacro:unless value="${'$(arg tutucu)' == 'hareketli'}">
+    <joint name="cene_1_eklem" type="fixed"><parent link="link_4"/><child link="cene_1"/><origin xyz="0.065 ${1*$(arg acik)} 0" rpy="0 0 0"/></joint>
+  </xacro:unless>
+  <xacro:if value="${'$(arg tutucu)' == 'hareketli'}">
+    <joint name="cene_2_eklem" type="prismatic"><parent link="link_4"/><child link="cene_2"/><origin xyz="0.065 0 0" rpy="0 0 0"/><axis xyz="0 -1 0"/>
+      <limit lower="0" upper="0.028" effort="25" velocity="0.05"/><dynamics damping="1" friction="0.5"/><mimic joint="cene_1_eklem" multiplier="1" offset="0"/></joint>
+  </xacro:if>
+  <xacro:unless value="${'$(arg tutucu)' == 'hareketli'}">
+    <joint name="cene_2_eklem" type="fixed"><parent link="link_4"/><child link="cene_2"/><origin xyz="0.065 ${-1*$(arg acik)} 0" rpy="0 0 0"/></joint>
+  </xacro:unless>
+</robot>

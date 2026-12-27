@@ -49,7 +49,8 @@ class TargetPage(ctk.CTkFrame):
         if not self.var_z.get().strip():
             self.var_z.set(f"{self.kinematics.shoulder_z_cm:.0f}")
 
-    def on_calculate_ik(self):
+    def read_target(self):
+        """Kutulardaki hedef: {"X": "30", ...} (boş kutu ""), geçersiz metinde None ve uyarı."""
         # Geçersiz metin (ör. "12a") hesaplamaya gitmez; eskiden Tk callback'inde ValueError ile sessizce kalıyordu.
         # Virgüllü ondalık geçerlidir ve hesaplamaya noktalı gider.
         values = {}
@@ -60,8 +61,13 @@ class TargetPage(ctk.CTkFrame):
                 msg = t("target.invalid", field=axis)
                 self.lbl_reach.configure(text=msg, text_color=theme.ERR)
                 self.app.status_message = f"{t('msg.warn_prefix')}: {msg}"
-                return
+                return None
             values[axis] = "" if num is None else f"{num:g}"
+        return values
+
+    def on_calculate_ik(self):
+        values = self.read_target()
+        if values is None: return
         self.app.apply_energy_settings()
         self.app.trigger_ik_calculation(values["X"], values["Y"], values["Z"])
 
