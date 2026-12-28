@@ -1,0 +1,8 @@
+# Bekleme (idle) duruşu, radyan: üst kol dik, ön kol yatay ve önde, tutucu masaya bakıyor.
+# ros2_control / MoveIt ile aynı biçim. Yazılmayan eklem 0 alır.
+initial_positions:
+  joint_1: 0.0
+  joint_2: 1.5708
+  joint_3: -1.5708
+  joint_4: -1.5708
+  cene_1_eklem: 0.0

@@ -7,6 +7,7 @@
 | `urdf/robot_kol.urdf` | 4 eksen + 2 hareketli çene |
 | `urdf/robot_kol_sabit_tutucu.urdf` | 4 eksen, çeneler 30 mm açık ve sabit |
 | `urdf/robot_kol.urdf.xacro` | kaynak; `tutucu:=hareketli\|sabit`, `acik:=0..0.028` (çene başına m), `mesh_yolu:=...` |
+| `config/initial_positions.yaml` | bekleme (idle) duruşu: üst kol dik, ön kol yatay, tutucu aşağı |
 | `meshes/visual`, `meshes/collision` | görünüm (renk başına STL) ve çarpışma (dışbükey parçalar, OBJ) |
 
 URDF ve mesh klasörleri birlikte taşınmalı. Birim m, kg, rad. Sıfır duruşu: kol yatay ve +x yönünde açık, masa z = 0.

@@ -369,6 +369,27 @@ class RobotLoader:
             print(f"[Mimic] {e}")
         return mimic
 
+    def _read_home_pose(self, model_dir, joint_names, lower, upper, rest):
+        """Modelin bekleme duruşu: paketindeki config/initial_positions.yaml (ros2_control/MoveIt biçimi).
+        Dosya yoksa ya da okunamazsa rest pozu. Değerler eklem sınırlarına kırpılır."""
+        home = list(rest)
+        for folder in (model_dir, os.path.dirname(model_dir)):
+            path = os.path.join(folder, "config", "initial_positions.yaml")
+            if not os.path.isfile(path): continue
+            try:
+                import yaml
+                with open(path, encoding="utf-8") as f:
+                    values = (yaml.safe_load(f) or {}).get("initial_positions") or {}
+                pose = [min(hi, max(lo, float(values.get(name, r))))
+                        for name, lo, hi, r in zip(joint_names, lower, upper, rest)]
+                for k, (master, mult, offset) in self.sim_engine.mimic_joints.items():
+                    pose[k] = min(upper[k], max(lower[k], pose[master] * mult + offset))
+                home = pose
+            except Exception as e:
+                print(f"[Home] {path}: {e}")
+            break
+        return home
+
     def load_source_model(self, file_path):
         if not file_path or not os.path.isfile(file_path):
             return False, t("msg.file_not_found"), None
@@ -558,6 +579,21 @@ class RobotLoader:
             # Eklemle bağlı ya da duruşta zaten değen link çiftleri birbirini itmesin
             for lA, lB in allowed_cols:
                 p.setCollisionFilterPair(self.sim_engine.robotId, self.sim_engine.robotId, lA, lB, 0)
+
+            # Bekleme duruşu. Yukarıdaki ölçüler (erişim, komşu link çiftleri) sıfır pozunda alınır, robot sonra
+            # bu duruşa geçer; kamera da bu duruşu kadraja alır.
+            names = [p.getJointInfo(self.sim_engine.robotId, j)[1].decode("utf-8") for j in revolute_joints]
+            home = self._read_home_pose(context_dir, names, j_lower, j_upper, j_rest)
+            self.kinematics_engine.joint_home_pose = home
+            for j_idx, q in zip(revolute_joints, home):
+                p.resetJointState(self.sim_engine.robotId, j_idx, q)
+            if home != j_rest:
+                p.performCollisionDetection()
+                boxes = [p.getAABB(self.sim_engine.robotId, li) for li in range(-1, num_joints)]
+                low = [min(b[0][k] for b in boxes) for k in range(3)]
+                high = [max(b[1][k] for b in boxes) for k in range(3)]
+                auto_cam_target[2] = (low[2] + high[2]) / 2.0
+                auto_cam_dist = max(0.8, 2.2 * max(h - l for l, h in zip(low, high)))
 
             # Kütle modeli, motor katsayıları ve yük: kaide hariç robot kütlesi buradan başlar
             mass_info = dict(self.last_mass_info)

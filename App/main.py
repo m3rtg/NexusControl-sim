@@ -495,10 +495,16 @@ class RobotKontrolApp(ctk.CTk):
         # sabit 6 elemanlı liste 7. ve sonraki eksenlere (ör. gripper) komut gitmesini engelliyordu.
         n_joints = len(self.sim_engine.revolute_joints)
         with self.data_lock:
-            self.shared_targets = [0.0] * n_joints
-            self.position_history = [[0.0] * n_joints]
+            home = self.kinematics_engine.home_pose()[:n_joints]
+            self.shared_targets = list(home)
+            self.position_history = [list(home)]
             self.history_idx = 0
-        self.page_manual.rebuild_joint_sliders(self.sim_engine.revolute_joints, self.sim_engine.robotId, self.make_scroll_smooth)
+            self.page_manual.rebuild_joint_sliders(self.sim_engine.revolute_joints, self.sim_engine.robotId, self.make_scroll_smooth)
+            for var, h in zip(self.page_manual.slider_vars, home): var.set(h)
+            # Fizik thread'i bu ana kadar önceki modelin hedeflerini sürüyordu; robot bekleme duruşuna geri alınır
+            with self.sim_engine.bullet_lock:
+                for j_idx, h in zip(self.sim_engine.revolute_joints, home):
+                    p.resetJointState(self.sim_engine.robotId, j_idx, h)
         self.page_target.update_limits()
         self._estop_ui = None  # yeni eksen satırlarına E-stop kilidi bir sonraki UI tick'inde uygulanır
 

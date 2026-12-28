@@ -4,11 +4,15 @@ A desktop simulation and control tool for industrial robot arms. Load any URDF o
 
 *Endüstriyel robot kolları için masaüstü simülasyon ve kontrol yazılımı. Arayüz Türkçe ve İngilizce kullanılabilir.*
 
-![The robot arm planning a route over an obstacle](docs/screenshot.png)
+![The robot arm in its idle pose, with the jog panel on the left and live power on the right](docs/idle.png)
+
+| Planning a route over an obstacle | The same route after it was played, with the tool's trail |
+|---|---|
+| ![Six-step route around a red obstacle](docs/route.png) | ![Blue trail going up, over the obstacle and down to the target](docs/trail.png) |
 
 ## Features
 
-- **Any robot model:** URDF and ROS / ROS 2 Xacro files. `package://` paths, missing meshes and ROS 2 `$(find-pkg-share …)` are resolved without a ROS installation. Joints (revolute, prismatic, more than 6 axes, grippers with `<mimic>` jaws), the end effector, a robot stand and the reach are detected automatically. Links without `<inertial>` get a mass and inertia estimated from their convex hull.
+- **Any robot model:** URDF and ROS / ROS 2 Xacro files. `package://` paths, missing meshes and ROS 2 `$(find-pkg-share …)` are resolved without a ROS installation. Joints (revolute, prismatic, more than 6 axes, grippers with `<mimic>` jaws), the end effector, a robot stand and the reach are detected automatically. Links without `<inertial>` get a mass and inertia estimated from their convex hull. A model can define its idle pose in `config/initial_positions.yaml` (the ros2_control / MoveIt format); the robot starts there and returns to it with Go home and after an E-stop reset. Without the file every joint starts at zero.
 - **Manual control (jog):** per-axis −/+ jog at 1 / 10 / 100 % speed, drag or type an exact value, undo/redo. The forward kinematics report shows joint values, the TCP position and the 4×4 homogeneous transform.
 - **Target and inverse kinematics:** pick a point on the top-view reach map or type X/Y/Z. IK is solved from several seeds within the joint limits and the most accurate collision-free solution wins.
 - **Collision-aware routes:** before a route can run, every pose on it is checked against self-collision, the stand, the floor and an obstacle, and the joint-space path between poses is sampled against the stand, the floor and the obstacle. If the direct path hits the obstacle, the planner climbs over it at increasing heights, follows an arc around the base and descends. Routes appear on a timeline; clicking a stop plays every step up to it.
@@ -40,7 +44,8 @@ App/
     robot_loader.py        URDF/Xacro resolving, mass estimation, joint/stand/reach detection
   ui/                  pages (jog, target, energy, model, settings) and widgets
   locales/             tr.json, en.json
-robot_kol_description/   default robot model: 4-axis arm with a rack-and-pinion gripper (URDF, Xacro, meshes)
+robot_kol_description/   default robot model: 4-axis arm with a rack-and-pinion gripper (URDF, Xacro, meshes, idle pose)
+docs/                    screenshots
 ```
 
 ## Notes

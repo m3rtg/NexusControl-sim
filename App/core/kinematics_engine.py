@@ -61,6 +61,7 @@ class KinematicsEngine:
         self.joint_upper_limits = []
         self.joint_ranges = []
         self.joint_rest_poses = []
+        self.joint_home_pose = []
         self.allowed_collision_pairs = set()
         self.link_names = {}
         
@@ -290,9 +291,10 @@ class KinematicsEngine:
         return rated_capacity, load_ratio, math.sqrt(1.0 + 1.2 * load_ratio + 0.5 * (load_ratio ** 2))
 
     def home_pose(self):
-        """Eklem başına sıfır; sıfır eklem sınırı dışındaysa aralığın ortası (IK rest pozuyla aynı)."""
+        """Robotun beklediği duruş: modelin initial_positions.yaml dosyası, yoksa eklem başına sıfır
+        (sıfır sınır dışındaysa aralığın ortası)."""
         n = len(self.sim_engine.revolute_joints)
-        if len(self.joint_rest_poses) == n: return list(self.joint_rest_poses)
+        if len(self.joint_home_pose) == n: return list(self.joint_home_pose)
         return [0.0] * n
 
     def calculate_ik(self, x_val, y_val, z_val, current_joint_angles):

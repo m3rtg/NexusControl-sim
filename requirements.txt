@@ -7,4 +7,4 @@ glfw>=2.6
 trimesh>=4.0
 scipy>=1.10        # trimesh convex hulls (mass estimation for URDFs without inertials)
 xacro>=2.0         # only needed to load .xacro files
-PyYAML>=6.0        # used by xacro
+PyYAML>=6.0        # used by xacro and config/initial_positions.yaml
