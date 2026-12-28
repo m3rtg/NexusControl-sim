@@ -8,7 +8,8 @@
      tutucu:=hareketli (varsayilan) ceneler prizmatik eklem; tutucu:=sabit ceneler 'acik' mesafesinde sabit, 4 eksen kalir. -->
 <robot name="robot_kol">
   <material name="gumus">
-    <color rgba="0.75 0.76 0.78 1"/>
+    <color rgba="0.42 0.43 0.45 1"/>
+    <specular rgb="0.8 0.8 0.8"/>
   </material>
   <material name="celik">
     <color rgba="0.45 0.47 0.5 1"/>

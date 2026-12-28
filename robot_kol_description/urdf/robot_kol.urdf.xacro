@@ -8,7 +8,7 @@
   <xacro:arg name="mesh_yolu" default="package://robot_kol_description/meshes"/>
   <xacro:property name="mesh" value="$(arg mesh_yolu)"/>
 
-  <material name="gumus"><color rgba="0.75 0.76 0.78 1"/></material>
+  <material name="gumus"><color rgba="0.42 0.43 0.45 1"/><specular rgb="0.8 0.8 0.8"/></material>
   <material name="celik"><color rgba="0.45 0.47 0.5 1"/></material>
   <material name="motor"><color rgba="0.12 0.12 0.14 1"/></material>
   <material name="aluminyum"><color rgba="0.6 0.63 0.67 1"/></material>
